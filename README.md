@@ -12,15 +12,19 @@ A heavy assault helicopter for the Boscali Defense Force in **Nuclear Option**: 
 - Its own flight model: faster in a straight line than the Chicane, heavier in every turn, and its wings carry part of the weight at speed
 - Ducted tail fan, covered landing gear, and damage and break-up in the style of the game
 - Own cockpit with start-up screens, weapon page and damage page
-- Four choices in the nose: 30 mm cannon, 40 mm cannon, 20 mm twin cannon, 75 kW laser
+- Four choices in the nose: 30 mm cannon, 40 mm cannon, 20 mm twin cannon, 75 kW laser. Each cannon can carry a mixed belt, only high explosive, only armour piercing, both kinds to switch between, or a light load
 - Ten weapon slots: nose, cabin, inner, middle and outer pylons, wingtip rails
 - AT-60 Klyk, its own anti-tank missile in six-tube launchers; the rear caps blow out at launch
-- Cabin for soldiers or a drum of AGM-48 missiles. With the laser fitted, its capacitors fill the cabin
+- Seven things to put in the cabin: soldiers, a drum of AGM-48 missiles, a drum of 16 IRM-S1 missiles, a 105 mm recoilless side gun with laser guided shells, a jammer room, a magazine with more rounds for the nose gun, or an extra fuel tank. With the laser fitted, its capacitors fill the cabin
 - Eight skins: four for Boscali, four for Primeva
 
 ![Skins](media/skins.jpg)
 
 ![From behind](media/rear.jpg)
+
+![105 mm side gun](media/sidegun.jpg)
+
+**More weapons:** [Kuznia Arsenal](https://github.com/HoneyCEP/kuznia-arsenal) is a separate, optional weapon pack made to match, with a belt-fed rotary gun just for the Wild Vepr.
 
 ## Install
 
@@ -38,6 +42,7 @@ Download `SAH24_Wild_Vepr_skin_kit.zip` from Releases. It has the plain sheet, a
 ## Known limits
 
 - Multiplayer has not been tested.
+- Not made for ships: it takes off from airfields and pads on land.
 - Saved loadouts from private test builds may show an empty slot.
 
 Found a problem? Open an issue and add your `BepInEx/LogOutput.log`.
