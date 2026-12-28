@@ -21,9 +21,19 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
-[BepInPlugin("sah24.wildvepr.rules", "SAH-24 Wild Vepr Rules", "1.9.0")]
+// what Windows shows under Properties > Details; the version comes from Ver in the plugin class
+[assembly: System.Reflection.AssemblyTitle("SAH-24 Wild Vepr Rules")]
+[assembly: System.Reflection.AssemblyProduct("SAH-24 Wild Vepr")]
+[assembly: System.Reflection.AssemblyCompany("HoneySelect")]
+[assembly: System.Reflection.AssemblyCopyright("Copyright (c) 2026 HoneySelect")]
+[assembly: System.Reflection.AssemblyDescription("Helper of the SAH-24 Wild Vepr, a helicopter mod for Nuclear Option (BepInEx plugin). Source: https://github.com/HoneyCEP/sah24-wild-vepr")]
+[assembly: System.Reflection.AssemblyVersion(WildVeprRules.Ver)]
+[assembly: System.Reflection.AssemblyFileVersion(WildVeprRules.Ver)]
+
+[BepInPlugin("sah24.wildvepr.rules", "SAH-24 Wild Vepr Rules", WildVeprRules.Ver)]
 public class WildVeprRules : BaseUnityPlugin
 {
+    internal const string Ver = "1.9.1";
     const string Laser = "SAH24_LaserTurret", Bay = "Cabin Bay", SideGun = "SAH24_Recoilless105";
 
     static BepInEx.Logging.ManualLogSource Log;

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.11 (pre-release)
+
+- `WildVeprRules.dll` now carries its name, author, version and a link to its source code. Windows Defender warned some players about the mod; files without these details look more suspicious to it. This may help, but is no guarantee
+- Nothing else changed. `SAH-24 Wild Vepr_0.5.10.nobp` is the same file as in 0.5.10
+
 ## 0.5.10 (pre-release)
 
 New
