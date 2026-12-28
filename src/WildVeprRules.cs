@@ -5,10 +5,14 @@
 // It also gives two of the cabin fits their effect: the gun magazine adds as many rounds for the nose gun as fit into its two chests, the cabin tank adds 800 kg of fuel.
 // It also lets two kinds of round share one turret: high explosive and armour piercing are two weapons for the game, changed with the normal weapon key.
 // It also fires mixed belts: high explosive and armour piercing in turn out of one gun. Without this file such a belt fires high explosive only.
+// In multiplayer a joined player's gun reports its hits to the host; the armour-piercing ones are reported as what they are.
+// It also keeps every barrel of a turret silent until the turret is on the target. The game does that for one barrel only.
+// It also lets the gunner get out on the other side than the pilot, so that both have room, and lets the canopy's fittings and the intake filter boxes above the pilot leave with the canopy.
 // It also writes the loaded weapons and their ammunition on the Wild Vepr's own cockpit screens. Without this file the screens still work, with plain words.
 using System;
 using System.Collections.Generic;
 using BepInEx;
+using Cysharp.Threading.Tasks;
 using HarmonyLib;
 using NuclearOption.SavedMission;
 using System.Linq;
@@ -17,7 +21,7 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
-[BepInPlugin("sah24.wildvepr.rules", "SAH-24 Wild Vepr Rules", "1.5.0")]
+[BepInPlugin("sah24.wildvepr.rules", "SAH-24 Wild Vepr Rules", "1.9.0")]
 public class WildVeprRules : BaseUnityPlugin
 {
     const string Laser = "SAH24_LaserTurret", Bay = "Cabin Bay", SideGun = "SAH24_Recoilless105";
@@ -32,6 +36,9 @@ public class WildVeprRules : BaseUnityPlugin
         Cabin();
         Rounds();
         Mixed();
+        Fans();
+        WayOut();
+        try { Packs(); } catch (Exception e) { Logger.LogWarning("weapons of other packs not active: " + e.Message); }
         try
         {
             var game = AccessTools.Method(typeof(HardpointSet), "BlockedByOtherHardpoint", new[] { typeof(Loadout) });
@@ -43,6 +50,163 @@ public class WildVeprRules : BaseUnityPlugin
 #endif
         }
         catch (Exception e) { Logger.LogWarning("rule not active: " + e.Message); }
+    }
+
+    // ---- getting out: pilot to the left, gunner to the right; everything that sits on the canopy or in the way of the seat leaves with the canopy
+    class Split { public int Vertices, Triangles, Order; public byte[] Bits; }
+    static readonly Dictionary<string, Split> splits = new Dictionary<string, Split>();
+    const string Loose = "ReleasedTrim";
+    static bool IsVepr(Aircraft a) => a != null && a.definition != null && a.definition.jsonKey == "SAH24_WildVepr";
+
+    static void LoadSplits()
+    {
+        // trim.bin: for each mesh its name, size, a check number and one bit per triangle (1 = leaves with the canopy)
+        using (var stream = typeof(WildVeprRules).Assembly.GetManifestResourceStream("trim.bin"))
+        using (var file = new System.IO.BinaryReader(stream))
+            while (stream.Position < stream.Length)
+            {
+                var name = file.ReadString();
+                var s = new Split { Vertices = file.ReadInt32(), Triangles = file.ReadInt32(), Order = file.ReadInt32() };
+                s.Bits = file.ReadBytes((s.Triangles + 7) / 8);
+                splits.Add(name, s);
+            }
+    }
+
+    void WayOut()
+    {
+        try
+        {
+            LoadSplits();
+            var seat = AccessTools.Method(typeof(Pilot), "Pilot_OnInitialize"); var canopy = AccessTools.Method(typeof(Canopy), "Eject");
+            if (seat == null || canopy == null) { Logger.LogWarning("the game's ejection has changed: crew and canopy leave the plain way"); return; }
+            var h = new Harmony("sah24.wildvepr.exit");
+            h.Patch(seat, prefix: new HarmonyMethod(typeof(WildVeprRules), nameof(GunnerRight)));
+            h.Patch(canopy, prefix: new HarmonyMethod(typeof(WildVeprRules), nameof(CanopyOff)) { priority = Priority.High });
+            Logger.LogInfo("rules active: the crew leaves on both sides, the canopy takes its fittings and the filter boxes along");
+        }
+        catch (Exception e) { Logger.LogWarning("way out not active: " + e.Message); }
+    }
+
+    static void GunnerRight(Pilot __instance)
+    {
+        var a = __instance.aircraft;
+        if (IsVepr(a) && a.pilots.Length == 2 && a.pilots[1] == __instance) __instance.exitDirection = Pilot.ExitDirection.Right;
+    }
+
+    static void CanopyOff(Canopy __instance)
+    {
+        try
+        {
+            var a = __instance.attachedPart != null ? __instance.attachedPart.parentUnit as Aircraft : null;
+            var roof = __instance.ejectionTransform;
+            if (!IsVepr(a) || !roof || roof.Find(Loose)) return;
+            // the game may already have taken parts of the aircraft off its tree, so ask the parts too
+            var all = new HashSet<MeshFilter>(a.GetComponentsInChildren<MeshFilter>(true));
+            foreach (var part in a.partLookup) if (part && !part.IsDetached()) all.UnionWith(part.GetComponentsInChildren<MeshFilter>(true));
+            int done = 0;
+            foreach (var f in all)
+            {
+                if (!f || f.GetComponent<OwnMesh>()) continue;
+                Split s; var m = f.sharedMesh;
+                if (!splits.TryGetValue(f.name == "Hind_in_cpit_R" ? "Hind_cpit_R" : f.name, out s)) continue;
+                int order = 17, count = 0; int[][] tris = null;
+                if (m && m.isReadable && m.vertexCount == s.Vertices)
+                {
+                    tris = new int[m.subMeshCount][];
+                    for (int i = 0; i < tris.Length; i++) { tris[i] = m.GetTriangles(i); count += tris[i].Length; foreach (int v in tris[i]) order = unchecked(order * 31 + v); }
+                }
+                if (tris == null || count != 3 * s.Triangles || order != s.Order) { Log.LogWarning("canopy fittings: " + f.name + " is another version, left as it is"); continue; }
+                // the far versions only lose the fittings; the near one also gives a copy that flies along
+                var stays = Instantiate(m); var goes = f.name == "Hind_in_cpit_R" || f.name.Contains("_lod") ? null : Instantiate(m);
+                for (int i = 0, t = 0; i < tris.Length; i++)
+                {
+                    var here = new List<int>(); var away = new List<int>(); var x = tris[i];
+                    for (int k = 0; k < x.Length; k += 3, t++)
+                    {
+                        var to = (s.Bits[t / 8] & 1 << t % 8) != 0 ? away : here;
+                        to.Add(x[k]); to.Add(x[k + 1]); to.Add(x[k + 2]);
+                    }
+                    stays.SetTriangles(here, i, false); if (goes) goes.SetTriangles(away, i, false);
+                }
+                var look = f.GetComponent<MeshRenderer>();
+                if (goes && look)
+                {
+                    var g = new GameObject(Loose) { layer = f.gameObject.layer };
+                    g.transform.SetParent(f.transform, false); g.transform.SetParent(roof, true);
+                    g.AddComponent<MeshFilter>().sharedMesh = goes; g.AddComponent<MeshRenderer>().sharedMaterials = look.sharedMaterials;
+                    g.AddComponent<OwnMesh>().Mine = goes;
+                }
+                f.gameObject.AddComponent<OwnMesh>().Mine = stays; f.sharedMesh = stays; done++;
+            }
+            // the pilot's fan hangs on the canopy frame; the gunner's stands on the dash and stays
+            foreach (var f in all) if (f) for (var q = f.transform; q; q = q.parent) if (q.name == "cabinfan_P") { if (!q.IsChildOf(roof)) q.SetParent(roof, true); break; }
+            Log.LogInfo("canopy off, " + done + " meshes gave their fittings");
+        }
+        catch (Exception e) { Log.LogWarning("canopy fittings: " + e.Message); }
+    }
+
+    // ---- weapons of other packs: if a pack is installed, those of its weapons that are made for helicopters hang on the Vepr too
+    // letters: I inner, M middle, O outer pylons, T wingtips; tried one by one against the Vepr with its landing gear in all positions
+    static readonly string[] Guests =
+    {
+        "AGM_scanner1_hangball_double_compact IMO",
+        "Aryx_ExternalTargetingPod IMO",
+        "Aryx_HeavyRocket1_x1 IMO",
+        "Aryx_HeavyRocket1_x2 MO",
+        "Aryx_HeavyRocket1_x3 M",
+        "Aryx_HeavyRocket1_x4 M",
+        "MeridianAGM33L_single IM",
+        "MeridianAGM57L_single M",
+        "MeridianJackal_quad MO",
+        "MeridianJackal_single IMOT",
+        "MeridianJackal_triple MO",
+        "MeridianJackal_x2 MO",
+        "MeridianSRM8_single IMOT",
+        "aim_9m_sidewinder_single_exterior IMO",
+        "aim_9x_sidewinder_double MO",
+        "aim_9x_sidewinder_single IMO",
+        "aim_9x_sidewinder_wingtip T",
+        "aim_9z_double MO",
+        "aim_9z_single IMO",
+        "aim_9z_wingtip T",
+        "baanish_agk4_lance_4pod IM",
+        "brimstone_triple IMO",
+        "dani_largebomb500_jdam_double M",
+        "dani_largebomb500_jdam_single IM",
+        "iris_t_wingtip T",
+        "irist_double_e MO",
+        "irist_single_e IMO",
+        "kp_rocket_single IMO",
+        "kp_rocket_triple M",
+        "kp_rocketx2 M",
+        "projectovermatch_agr32_chicane_nc M",
+        "stryker_LCM1_double M",
+        "stryker_LCM1_quad M",
+        "stryker_LCM1_single IMO",
+        "Aryx_Wep_ARM2_single M",
+    };
+    static BepInEx.Configuration.ConfigEntry<bool> guests;
+
+    void Packs()
+    {
+        guests = Config.Bind("Weapons of other packs", "Enabled", true, "Offer helicopter weapons of other installed weapon packs on the Wild Vepr. In multiplayer everybody needs the same setting.");
+        UnityEngine.SceneManagement.SceneManager.sceneLoaded += (a, b) => { try { if (guests.Value) Hang(); } catch (Exception e) { Log.LogWarning("weapons of other packs: " + e.Message); } };
+        Logger.LogInfo("weapons of other packs: " + (guests.Value ? "on" : "switched off"));
+    }
+
+    internal static int Hang()
+    {
+        var all = Encyclopedia.WeaponLookup; if (all == null || Encyclopedia.i == null || Encyclopedia.i.aircraft == null) return 0;
+        AircraftDefinition d = null; foreach (var a in Encyclopedia.i.aircraft) if (a != null && a.jsonKey == Key) d = a;
+        var w = d == null || d.unitPrefab == null ? null : d.unitPrefab.GetComponentInChildren<WeaponManager>(true); if (w == null || w.hardpointSets == null || w.hardpointSets.Length < 10) return 0;
+        int n = 0;
+        foreach (var g in Guests)
+        {
+            int q = g.IndexOf(' '); WeaponMount m; if (!all.TryGetValue(g.Substring(0, q), out m) || m == null) continue;
+            foreach (var c in g.Substring(q + 1)) { int s = c == 'I' ? 2 : c == 'M' ? 4 : c == 'O' ? 6 : 8; for (int k = s; k < s + 2; k++) { var o = w.hardpointSets[k].weaponOptions; if (!o.Contains(m)) { o.Add(m); n++; } } }
+        }
+        if (n > 0) Log.LogInfo("weapons of other packs: " + n + " places");
+        return n;
     }
 
     // ---- cockpit screens
@@ -219,7 +383,8 @@ public class WildVeprRules : BaseUnityPlugin
         {
             var g = h.GetSpawnedPrefab(); if (g == null) continue;
             var guns = g.GetComponentsInChildren<Gun>(true).Where(q => q.name != MixName).ToArray(); var t = g.GetComponentInChildren<Turret>(true);
-            if (t == null || guns.Length == 0 || guns.Select(q => q.info).Distinct().Count() < 2 && !g.GetComponentsInChildren<Transform>(true).Any(q => q.name.StartsWith("round_"))) continue;
+            // one barrel with one kind of round and no rack to show: the game does all of it
+            if (t == null || guns.Length == 0 || guns.Length < 2 && !g.GetComponentsInChildren<Transform>(true).Any(q => q.name.StartsWith("round_"))) continue;
             var pick = g.GetComponent<RoundSelector>(); if (pick == null) pick = g.AddComponent<RoundSelector>(); pick.Setup(a, guns, t);
         }
     }
@@ -242,6 +407,7 @@ public class WildVeprRules : BaseUnityPlugin
             BindMix();
             new Harmony("sah24.wildvepr.mixed").Patch(shot, prefix: new HarmonyMethod(typeof(WildVeprRules), nameof(BeforeShot)), finalizer: new HarmonyMethod(typeof(WildVeprRules), nameof(AfterShot)));
             Logger.LogInfo("mixed belts active");
+            Claims();
         }
         catch (Exception e) { Logger.LogWarning("mixed belts not active: " + e.Message); }
     }
@@ -275,6 +441,82 @@ public class WildVeprRules : BaseUnityPlugin
         __state.Belt.Sim = simOf(__instance); __instance.info = __state.Info; simOf(__instance) = __state.Sim; fuseTarget(__instance) = __state.Target;
     }
 
+    // ---- hits of a mixed belt in multiplayer. A joined player's game reports a hit to the host as "hit with weapon number N". The armour-piercing round of a
+    // mixed belt has no number of its own, so the game would drop the report. It goes out under the number of the gun, and the last bits of the reported bullet speed
+    // (at most 4 m/s of about 1000) say which round it was. A host without this file does not notice and counts a high-explosive hit.
+    static int reported; // while a hit is being reported: 1 high explosive, 2 armour piercing out of a mixed belt
+    static readonly int[] Sign = { 2, 1, 3 };
+
+    void Claims()
+    {
+        try
+        {
+            var hit = AccessTools.Method(typeof(Unit), "RegisterHit", new[] { typeof(Unit), typeof(Vector3), typeof(Vector3), typeof(WeaponInfo) });
+            var send = AccessTools.Method(typeof(Unit), "CmdClaimHit", new[] { typeof(PersistentID), typeof(Vector3Compressed), typeof(Vector3Compressed), typeof(byte) });
+            var count = AccessTools.Method(typeof(Unit), "HitOnPhysicsFrame", new[] { typeof(Unit), typeof(Vector3), typeof(Vector3), typeof(byte) });
+            if (hit == null || send == null || count == null || count.ReturnType != typeof(UniTask)) { Logger.LogWarning("the game's hit reports have changed: in games of other players only the high-explosive half of a mixed belt does damage"); return; }
+            var h = new Harmony("sah24.wildvepr.claims");
+            h.Patch(count, prefix: new HarmonyMethod(typeof(WildVeprRules), nameof(CountHit)));
+            h.Patch(send, prefix: new HarmonyMethod(typeof(WildVeprRules), nameof(SendHit)));
+            h.Patch(hit, prefix: new HarmonyMethod(typeof(WildVeprRules), nameof(ReportHit)), finalizer: new HarmonyMethod(typeof(WildVeprRules), nameof(Reported)));
+            Logger.LogInfo("mixed belts count in multiplayer");
+        }
+        catch (Exception e) { Logger.LogWarning("mixed belts in multiplayer not active: " + e.Message); }
+    }
+
+    // the belt of a weapon station, null if it fires one kind of round
+    static Belt BeltOf(WeaponStation s)
+    {
+        Belt b; foreach (var w in s.Weapons) { var g = w as Gun; if (g != null && belts.TryGetValue(g, out b)) return b; }
+        return null;
+    }
+
+    // joined player: the armour-piercing round goes under the number of its gun
+    static void ReportHit(Unit __instance, ref WeaponInfo weaponInfo)
+    {
+        reported = 0; var a = __instance as Aircraft; if (a == null || a.IsServer || !Ours(a)) return;
+        reported = Round(a, ref weaponInfo);
+    }
+    static int Round(Aircraft a, ref WeaponInfo info)
+    {
+        foreach (var s in a.weaponStations)
+        {
+            var b = BeltOf(s); if (b == null) continue;
+            if (b.Ap == info) { info = s.WeaponInfo; return 2; }
+            if (s.WeaponInfo == info) return 1;
+        }
+        return 0;
+    }
+    static void Reported() { reported = 0; }
+    static void SendHit(ref Vector3Compressed bulletVelocityCompressed) { if (reported != 0) bulletVelocityCompressed = Mark(bulletVelocityCompressed, reported == 2); }
+
+    static Vector3Compressed Mark(Vector3Compressed v, bool ap)
+    {
+        if (ap) { v.x.Value = Low(v.x.Value, Sign[0]); v.y.Value = Low(v.y.Value, Sign[1]); v.z.Value = Low(v.z.Value, Sign[2]); }
+        else if ((v.x.Value & 3) == Sign[0]) v.x.Value ^= 1; // never the sign by chance
+        return v;
+    }
+    static ushort Low(ushort v, int bits) { return (ushort)(v & ~3 | bits); }
+    static bool Marked(Vector3 v) { return (Mathf.FloatToHalf(v.x) & 3) == Sign[0] && (Mathf.FloatToHalf(v.y) & 3) == Sign[1] && (Mathf.FloatToHalf(v.z) & 3) == Sign[2]; }
+
+    // host: a hit with the sign is counted with the armour-piercing round, checked the same way as the game checks every hit
+    static bool CountHit(Unit __instance, Unit hitUnit, Vector3 relativePos, Vector3 hitVelocity, byte weaponStationIndex, ref UniTask __result)
+    {
+        try
+        {
+            var a = __instance as Aircraft; if (a == null || !Ours(a) || weaponStationIndex >= a.weaponStations.Count || !Marked(hitVelocity)) return true;
+            var b = BeltOf(a.weaponStations[weaponStationIndex]); if (b == null) return true;
+            __result = CountAp(a, hitUnit, relativePos, hitVelocity, b.Ap); return false;
+        }
+        catch (Exception e) { Log.LogWarning("hit report: " + e.Message); return true; }
+    }
+    static async UniTask CountAp(Aircraft a, Unit hitUnit, Vector3 relativePos, Vector3 hitVelocity, WeaponInfo ap)
+    {
+        await UniTask.WaitForFixedUpdate();
+        var at = hitUnit.transform.TransformPoint(relativePos); if (!HitValidator.HitValidated(a, at - Datum.origin.position, hitVelocity)) return;
+        DamageEffects.ArmorPenetrate(at, Vector3.ClampMagnitude(hitVelocity, ap.muzzleVelocity * 1.5f), ap.muzzleVelocity, ap.pierceDamage, ap.blastDamage, a.persistentID);
+    }
+
     // the game switches every station's turret in turn, so a shared one would be left as the last station wants it
     static void RoundPicked(WeaponManager __instance, byte stationIndex, Aircraft ___aircraft)
     {
@@ -306,6 +548,30 @@ public class WildVeprRules : BaseUnityPlugin
             Logger.LogInfo("rear caps of the six-tube launchers blow out at launch");
         }
         catch (Exception e) { Logger.LogWarning("rear caps not active: " + e.Message); }
+    }
+
+    // ---- the crew's two fans turn softly while an engine runs
+    void Fans()
+    {
+        try
+        {
+            var born = AccessTools.Method(typeof(Aircraft), "Awake");
+            if (born == null) { Logger.LogWarning("the game's aircraft start has changed: the cockpit fans stand still"); return; }
+            new Harmony("sah24.wildvepr.fans").Patch(born, postfix: new HarmonyMethod(typeof(WildVeprRules), nameof(AddFans)));
+            Logger.LogInfo("cockpit fans turn while an engine runs");
+        }
+        catch (Exception e) { Logger.LogWarning("cockpit fans not active: " + e.Message); }
+    }
+
+    static void AddFans(Aircraft __instance)
+    {
+        try
+        {
+            var a = __instance; if (a == null || a.definition == null || a.definition.jsonKey != Key || a.GetComponent<CrewFans>() != null) return;
+            var t = a.GetComponentsInChildren<Transform>(true).Where(q => q.name.StartsWith("cabinfan_") && q.name.EndsWith("_turn")).ToArray();
+            if (t.Length > 0) a.gameObject.AddComponent<CrewFans>().Setup(a, t);
+        }
+        catch (Exception e) { Log.LogWarning("cockpit fans: " + e.Message); }
     }
 
     // the cap behind this missile: the one closest to its tube, seen along the launcher
@@ -422,6 +688,13 @@ public class RoundSelector : MonoBehaviour
     }
 }
 
+// a mesh made while flying: gone together with the thing that shows it
+public class OwnMesh : MonoBehaviour
+{
+    public Mesh Mine;
+    void OnDestroy() { if (Mine) Destroy(Mine); }
+}
+
 // a loose cap: a light disc that tumbles, is braked hard by the air, falls and stays where it lands for a while. Only for the eye, it hits nothing.
 public class BlownCap : MonoBehaviour
 {
@@ -448,5 +721,33 @@ public class BlownCap : MonoBehaviour
         }
         if (q.y < Datum.LocalSeaY) { Destroy(gameObject); return; }
         transform.position = q; transform.Rotate(spin * dt, Space.Self);
+    }
+}
+
+// rubber fans on the windscreen frames: they start with the engines, run gently and coast down slowly. Only for the eye.
+public class CrewFans : MonoBehaviour
+{
+    const float Full = 620f, Up = 5f, Down = 9f; // degrees a second at full speed, seconds to get there and to stop
+    Aircraft aircraft; Transform[] fans; float[] speed;
+
+    public void Setup(Aircraft a, Transform[] t) { aircraft = a; fans = t; speed = new float[t.Length]; }
+
+    bool Running()
+    {
+        if (aircraft == null || aircraft.disabled) return false;
+        foreach (var e in aircraft.engineStates) { var o = e as UnityEngine.Object; if (o != null && e.GetRPMRatio() > .3f) return true; }
+        return false;
+    }
+
+    void Update() { if (fans != null) Step(Running(), Time.deltaTime); }
+
+    public void Step(bool on, float dt)
+    {
+        for (int i = 0; i < fans.Length; i++)
+        {
+            speed[i] = Mathf.MoveTowards(speed[i], on ? 1f : 0f, dt / (on ? Up : Down) * (i == 0 ? 1f : .8f)); // the two never run quite alike
+            if (speed[i] <= 0f || fans[i] == null) continue;
+            fans[i].Rotate(0f, 0f, -Full * (i == 0 ? 1f : .92f) * Mathf.SmoothStep(0f, 1f, speed[i]) * dt, Space.Self);
+        }
     }
 }

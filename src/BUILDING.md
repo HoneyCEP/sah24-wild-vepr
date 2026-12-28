@@ -1,6 +1,6 @@
 # Building WildVeprRules.dll
 
-One file, `WildVeprRules.cs`, compiled as a C# library.
+One file, `WildVeprRules.cs`, compiled as a C# library with `trim.bin` embedded (`-resource:trim.bin,trim.bin`).
 
 References from `Nuclear Option/NuclearOption_Data/Managed`: `mscorlib`, `netstandard`, `System`, `System.Core`, `Assembly-CSharp`, `UnityEngine`, `UnityEngine.CoreModule`, `UnityEngine.PhysicsModule`, `UnityEngine.UI`, `UnityEngine.UIModule`, `UnityEngine.TextRenderingModule`, `Unity.TextMeshPro`, `Mirage`, `UniTask`.
 
@@ -14,3 +14,11 @@ What it does:
 4. closes the two inner pylons when the 105 mm side gun is fitted
 5. gives the gun magazine and the cabin fuel tank their effect
 6. lets two kinds of round share one gun, and fires mixed belts
+7. reports the armour-piercing hits of a joined player to the host as what they are
+8. keeps every barrel of a turret silent until the turret is on the target
+9. offers the helicopter weapons of other installed weapon packs on the pylons
+10. turns the two cockpit fans while an engine runs
+11. lets the gunner get out on the other side than the pilot
+12. lets the canopy fittings, the pilot's fan and the intake filter boxes leave with the canopy
+
+`trim.bin` tells which triangles of the Wild Vepr's own meshes leave with the canopy (one bit per triangle). It only fits the `.nobp` it was made for; with another version the plugin leaves the mesh as it is.
