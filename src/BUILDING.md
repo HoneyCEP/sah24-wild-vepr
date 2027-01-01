@@ -1,6 +1,6 @@
 # Building WildVeprRules.dll
 
-Two files, `WildVeprRules.cs` and `VeprDials.cs`, compiled as a C# library with `trim.bin`, `dial_nr.png`, `dial_ng.png` and `dial_ball.png` embedded (`-resource:trim.bin,trim.bin` and so on).
+Three files, `WildVeprRules.cs`, `VeprDials.cs` and `VeprDroop.cs`, compiled as a C# library with `trim.bin`, `dial_nr.png`, `dial_ng.png` and `dial_ball.png` embedded (`-resource:trim.bin,trim.bin` and so on).
 
 References from `Nuclear Option/NuclearOption_Data/Managed`: `mscorlib`, `netstandard`, `System`, `System.Core`, `Assembly-CSharp`, `UnityEngine`, `UnityEngine.CoreModule`, `UnityEngine.PhysicsModule`, `UnityEngine.ImageConversionModule`, `UnityEngine.UI`, `UnityEngine.UIModule`, `UnityEngine.TextRenderingModule`, `Unity.TextMeshPro`, `Mirage`, `UniTask`.
 
@@ -23,5 +23,6 @@ What it does:
 13. lets every blast reach the hull, with a limit for each blast, and makes the landing legs hold harder landings
 14. moves the round dials and gives the power needles the right scale
 15. keeps computer pilots 60 m above the ground
+16. stops the main blades before they can swing down onto the hull
 
 `trim.bin` tells which triangles of the Wild Vepr's own meshes leave with the canopy (one bit per triangle). It only fits the `.nobp` it was made for; with another version the plugin leaves the mesh as it is.

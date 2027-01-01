@@ -17,9 +17,11 @@ A heavy assault helicopter for the Boscali Defense Force in **Nuclear Option**: 
 - AT-60 Klyk, its own anti-tank missile in six-tube launchers; the rear caps blow out at launch
 - Seven things to put in the cabin: soldiers, a drum of AGM-48 missiles, a drum of 16 IRM-S1 missiles, a 105 mm recoilless side gun with laser guided shells, a jammer room, a magazine with more rounds for the nose gun, or an extra fuel tank. With the laser fitted, its capacitors fill the cabin
 - Takes helicopter weapons of other installed weapon packs on its pylons
-- Eight skins: four for Boscali, four for Primeva
+- Fourteen skins: seven for Boscali, seven for Primeva
 
 ![Skins](media/skins.jpg)
+
+![Six more skins](media/skins_new.jpg)
 
 ![From behind](media/rear.jpg)
 

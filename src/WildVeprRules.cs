@@ -36,7 +36,7 @@ using UnityEngine.UI;
 [BepInPlugin("sah24.wildvepr.rules", "SAH-24 Wild Vepr Rules", WildVeprRules.Ver)]
 public class WildVeprRules : BaseUnityPlugin
 {
-    internal const string Ver = "1.13.0";
+    internal const string Ver = "1.14.0";
     const string Laser = "SAH24_LaserTurret", Bay = "Cabin Bay", SideGun = "SAH24_Recoilless105";
 
     static BepInEx.Logging.ManualLogSource Log;
@@ -44,6 +44,7 @@ public class WildVeprRules : BaseUnityPlugin
     void Awake()
     {
         Log = Logger;
+        try { VeprDroop.On(new Harmony("sah24.wildvepr.droop")); Logger.LogInfo("blades have a droop stop"); } catch (Exception e) { Logger.LogWarning("no droop stop: " + e.Message); }
         try {
             new Harmony("sah24.wildvepr.cockpit").Patch(AccessTools.Method(typeof(LiveryBehaviour), "SetLivery"),
                 postfix: new HarmonyMethod(typeof(WildVeprRules), nameof(CockpitPaint)));

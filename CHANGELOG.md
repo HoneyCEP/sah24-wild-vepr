@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.15 (pre-release)
+
+New
+- Six more skins: Polissia, Baltic Digital and Arctic for Boscali, Steppe, Black Sea and Graphite for Primeva. That makes fourteen, seven for each side
+
+Fixed
+- With a hard stick movement the main blades could swing down onto her own cockpit roof and intakes, and she could lose her rotor. The blades now have a stop
+- Dark blocks at the roots of the spinning main blades
+
+Both files are new: `SAH-24 Wild Vepr_0.5.15.nobp` and `WildVeprRules.dll` (1.14.0).
+
 ## 0.5.14 (pre-release)
 
 Fixed
