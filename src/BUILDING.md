@@ -1,8 +1,8 @@
 # Building WildVeprRules.dll
 
-One file, `WildVeprRules.cs`, compiled as a C# library with `trim.bin` embedded (`-resource:trim.bin,trim.bin`).
+Two files, `WildVeprRules.cs` and `VeprDials.cs`, compiled as a C# library with `trim.bin`, `dial_nr.png`, `dial_ng.png` and `dial_ball.png` embedded (`-resource:trim.bin,trim.bin` and so on).
 
-References from `Nuclear Option/NuclearOption_Data/Managed`: `mscorlib`, `netstandard`, `System`, `System.Core`, `Assembly-CSharp`, `UnityEngine`, `UnityEngine.CoreModule`, `UnityEngine.PhysicsModule`, `UnityEngine.UI`, `UnityEngine.UIModule`, `UnityEngine.TextRenderingModule`, `Unity.TextMeshPro`, `Mirage`, `UniTask`.
+References from `Nuclear Option/NuclearOption_Data/Managed`: `mscorlib`, `netstandard`, `System`, `System.Core`, `Assembly-CSharp`, `UnityEngine`, `UnityEngine.CoreModule`, `UnityEngine.PhysicsModule`, `UnityEngine.ImageConversionModule`, `UnityEngine.UI`, `UnityEngine.UIModule`, `UnityEngine.TextRenderingModule`, `Unity.TextMeshPro`, `Mirage`, `UniTask`.
 
 References from `BepInEx/core`: `BepInEx`, `0Harmony`.
 
@@ -20,5 +20,8 @@ What it does:
 10. turns the two cockpit fans while an engine runs
 11. lets the gunner get out on the other side than the pilot
 12. lets the canopy fittings, the pilot's fan and the intake filter boxes leave with the canopy
+13. lets every blast reach the hull, with a limit for each blast, and makes the landing legs hold harder landings
+14. moves the round dials and gives the power needles the right scale
+15. keeps computer pilots 60 m above the ground
 
 `trim.bin` tells which triangles of the Wild Vepr's own meshes leave with the canopy (one bit per triangle). It only fits the `.nobp` it was made for; with another version the plugin leaves the mesh as it is.

@@ -4,7 +4,7 @@ A heavy assault helicopter for the Boscali Defense Force in **Nuclear Option**: 
 
 ![SAH-24 Wild Vepr](media/hero.png)
 
-**Pre-release.** Made for game version 0.35. Multiplayer is **not tested yet**; expect that everyone on the server needs the mod.
+**Pre-release.** Made for game version 0.35. Multiplayer is **experimental**; expect that everyone on the server needs the mod.
 
 ## What you get
 
@@ -42,7 +42,7 @@ Download `SAH24_Wild_Vepr_skin_kit.zip` from Releases. It has the plain sheet, a
 
 ## Known limits
 
-- Multiplayer has not been tested.
+- Multiplayer is experimental.
 - Not made for ships: it takes off from airfields and pads on land.
 - Saved loadouts from private test builds may show an empty slot.
 

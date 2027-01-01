@@ -8,6 +8,9 @@
 // In multiplayer a joined player's gun reports its hits to the host; the armour-piercing ones are reported as what they are.
 // It also keeps every barrel of a turret silent until the turret is on the target. The game does that for one barrel only.
 // It also lets the gunner get out on the other side than the pilot, so that both have room, and lets the canopy's fittings and the intake filter boxes above the pilot leave with the canopy.
+// It also makes explosions reach the hull: the game aims at places where our parts are not, so missiles did next to nothing. She still feels every warhead as a smaller one and stays a tough craft.
+// It also gives the landing legs dampers that fit her weight.
+// It also lets the needles of the four round dials move and gives the power needles on the screen the full scale of her turbines (VeprDials.cs).
 // It also writes the loaded weapons and their ammunition on the Wild Vepr's own cockpit screens. Without this file the screens still work, with plain words.
 using System;
 using System.Collections.Generic;
@@ -33,7 +36,7 @@ using UnityEngine.UI;
 [BepInPlugin("sah24.wildvepr.rules", "SAH-24 Wild Vepr Rules", WildVeprRules.Ver)]
 public class WildVeprRules : BaseUnityPlugin
 {
-    internal const string Ver = "1.9.1";
+    internal const string Ver = "1.13.0";
     const string Laser = "SAH24_LaserTurret", Bay = "Cabin Bay", SideGun = "SAH24_Recoilless105";
 
     static BepInEx.Logging.ManualLogSource Log;
@@ -41,13 +44,20 @@ public class WildVeprRules : BaseUnityPlugin
     void Awake()
     {
         Log = Logger;
+        try {
+            new Harmony("sah24.wildvepr.cockpit").Patch(AccessTools.Method(typeof(LiveryBehaviour), "SetLivery"),
+                postfix: new HarmonyMethod(typeof(WildVeprRules), nameof(CockpitPaint)));
+        } catch(Exception e) { Logger.LogWarning("Cockpit colour unavailable: " + e.Message); }
         Screens();
         Caps();
         Cabin();
         Rounds();
         Mixed();
         Fans();
+        Dials();
         WayOut();
+        Blasts();
+        Legs();
         try { Packs(); } catch (Exception e) { Logger.LogWarning("weapons of other packs not active: " + e.Message); }
         try
         {
@@ -66,7 +76,96 @@ public class WildVeprRules : BaseUnityPlugin
     class Split { public int Vertices, Triangles, Order; public byte[] Bits; }
     static readonly Dictionary<string, Split> splits = new Dictionary<string, Split>();
     const string Loose = "ReleasedTrim";
+    static void CockpitPaint(Aircraft ___aircraft, LiveryData __0)
+    {
+        if (!IsVepr(___aircraft) || !__0 || !__0.Texture) return;
+        ApplyCockpit(___aircraft.gameObject, __0.Texture.name);
+    }
+
+    // Only the renderer instance changes. The inactive detail slot holds the alternate sheet.
+    static void ApplyCockpit(GameObject root, string skin)
+    {
+        bool teal = skin == "hind_skin_b_field01" || skin == "hind_skin_b_field02" || skin == "hind_skin_b_field03";
+        var block = new MaterialPropertyBlock();
+        foreach (var r in root.GetComponentsInChildren<Renderer>(true))
+        {
+            var mats = r.sharedMaterials;
+            for (int i = 0; i < mats.Length; ++i)
+            {
+                var m = mats[i];
+                if (!m || !m.HasProperty("_BaseMap") || !m.HasProperty("_DetailAlbedoMap")) continue;
+                var normal = m.GetTexture("_BaseMap");
+                var alt = m.GetTexture("_DetailAlbedoMap");
+                if (!normal || normal.name != "hind_parts_b" || !alt || alt.name != "hind_parts_teal") continue;
+                r.GetPropertyBlock(block, i);
+                if (block.isEmpty) r.GetPropertyBlock(block);
+                block.SetTexture("_BaseMap", teal ? alt : normal);
+                r.SetPropertyBlock(block, i);
+            }
+        }
+    }
+
     static bool IsVepr(Aircraft a) => a != null && a.definition != null && a.definition.jsonKey == "SAH24_WildVepr";
+
+    // ---- explosions. The game sends one line of splinters to transform.position of every hull part and does harm only when that line meets the part itself.
+    // The parts kept the places of the stock skeleton while their shapes lie elsewhere, so most lines missed. Here the line goes to the middle of the part's own shape.
+    // With every line meeting its part one missile would bring her down, as it does the stock gunship. Part of her charm is that she takes about three, measured in the game before the change.
+    // So one blast can take only so many of a part's 100 points: Bite x cube root of the charge in kg, 3 kg = 40, 11 kg = 62, 20 kg = 76, from 46 kg everything. Parts she can lose and fly on take twice as much.
+    internal static float Bite = 28f, Push = .1f; // Push: share of the pressure wave that tears at the joints
+    static float blastNow; // cube root of the charge while the game works out one line on a Wild Vepr, else 0
+    static readonly HashSet<string> vital = new HashSet<string> { "SuperHind2082", "cockpit_R", "cockpit_F", "engine_L", "engine_R", "rotorhub", "tail_F", "tail_R", "tailrotor" };
+    static readonly Dictionary<Mesh, Vector3> middles = new Dictionary<Mesh, Vector3>();
+    void Blasts()
+    {
+        try
+        {
+            var m = AccessTools.Method(typeof(DamageEffects), "FragTrace"); if (m == null) { Logger.LogWarning("the game has changed: explosions harm the Wild Vepr less than they should"); return; }
+            var hurt = AccessTools.Method(typeof(UnitPart), "TakeDamage"); var push = AccessTools.Method(typeof(AeroPart), "TakeShockwave"); if (hurt == null || push == null) { Logger.LogWarning("the game's damage has changed: explosions stay as they were on the Wild Vepr"); return; }
+            var h = new Harmony("sah24.wildvepr.blasts"); h.Patch(hurt, prefix: new HarmonyMethod(typeof(WildVeprRules), nameof(LimitBlast))); h.Patch(push, prefix: new HarmonyMethod(typeof(WildVeprRules), nameof(LimitPush)));
+            h.Patch(m, prefix: new HarmonyMethod(typeof(WildVeprRules), nameof(AimBlast)), finalizer: new HarmonyMethod(typeof(WildVeprRules), nameof(BlastDone)));
+        }
+        catch (Exception e) { Logger.LogWarning("explosions not corrected: " + e.Message); }
+    }
+    static void AimBlast(Vector3 origin, ref Vector3 fragVector, float blastPower, Collider fragTarget)
+    {
+        try
+        {
+            if (!(fragTarget is MeshCollider c) || c.sharedMesh == null || !c.TryGetComponent<UnitPart>(out var p) || !(p.parentUnit is Aircraft a) || !IsVepr(a)) return;
+            var to = c.transform.TransformPoint(MiddleOf(c.sharedMesh)) - origin; if (to.sqrMagnitude > 1e-6f) fragVector = to.normalized * fragVector.magnitude;
+            blastNow = blastPower;
+        }
+        catch (Exception) { } // then the game's own line
+    }
+    static void BlastDone() => blastNow = 0;
+    static void LimitPush(ref float overpressure) { if (blastNow > 0) overpressure *= Push; }
+    static void LimitBlast(UnitPart __instance, ref float blastDamage, float amountAffected)
+    {
+        if (blastNow <= 0 || blastDamage <= 0 || amountAffected <= 0) return; var armour = __instance.GetArmorProperties(); if (armour == null) return;
+        float most = Bite * blastNow * (vital.Contains(__instance.name) ? 1 : 2); blastDamage = Mathf.Min(blastDamage, most * Mathf.Max(armour.blastTolerance, .01f) / amountAffected);
+    }
+    static Vector3 MiddleOf(Mesh m) // mean of the corners
+    {
+        if (middles.TryGetValue(m, out var v)) return v; v = m.bounds.center;
+        if (m.isReadable) { var q = m.vertices; if (q.Length > 0) { v = Vector3.zero; foreach (var w in q) v += w; v /= q.Length; } }
+        return middles[m] = v;
+    }
+
+    // ---- landing legs: the dampers were too weak for her weight. From 5 m/s down the legs broke, she fell on her belly and blew up; the stock gunship stands 8 m/s.
+    static readonly System.Reflection.FieldInfo damping = AccessTools.Field(typeof(LandingGear), "dampingRate");
+    void Legs()
+    {
+        try
+        {
+            var born = AccessTools.Method(typeof(Aircraft), "Awake"); if (born == null || damping == null) { Logger.LogWarning("the game's landing legs have changed: hard landings break the Wild Vepr sooner"); return; }
+            new Harmony("sah24.wildvepr.legs").Patch(born, postfix: new HarmonyMethod(typeof(WildVeprRules), nameof(StiffLegs)));
+        }
+        catch (Exception e) { Logger.LogWarning("landing legs not corrected: " + e.Message); }
+    }
+    static void StiffLegs(Aircraft __instance)
+    {
+        try { if (IsVepr(__instance)) foreach (var g in __instance.GetComponentsInChildren<LandingGear>(true)) damping.SetValue(g, Mathf.Max((float)damping.GetValue(g), g.name == "attackHelo1_gear_R" ? 35000f : 57500f)); } // that one is the nose leg; the springs stay, so she stands as before
+        catch (Exception e) { Log.LogWarning("landing legs: " + e.Message); }
+    }
 
     static void LoadSplits()
     {
@@ -199,10 +298,14 @@ public class WildVeprRules : BaseUnityPlugin
 
     void Packs()
     {
+        UnityEngine.SceneManagement.SceneManager.sceneLoaded += (a, b) => { try { Higher(); } catch (Exception e) { Log.LogWarning("height of computer pilots: " + e.Message); } };
         guests = Config.Bind("Weapons of other packs", "Enabled", true, "Offer helicopter weapons of other installed weapon packs on the Wild Vepr. In multiplayer everybody needs the same setting.");
         UnityEngine.SceneManagement.SceneManager.sceneLoaded += (a, b) => { try { if (guests.Value) Hang(); } catch (Exception e) { Log.LogWarning("weapons of other packs: " + e.Message); } };
         Logger.LogInfo("weapons of other packs: " + (guests.Value ? "on" : "switched off"));
     }
+
+    const float LowestFlight = 60f; // metres; at the 20 of the stock gunship computer pilots flew into the 50 m airport buildings. Changes only the Vepr's own numbers
+    static void Higher() { if (Encyclopedia.i == null || Encyclopedia.i.aircraft == null) return; foreach (var a in Encyclopedia.i.aircraft) if (a != null && a.jsonKey == Key && a.aircraftParameters != null && a.aircraftParameters.minimumRadarAlt < LowestFlight) { a.aircraftParameters.minimumRadarAlt = LowestFlight; Log.LogInfo("computer pilots of the Wild Vepr fly at " + LowestFlight + " m or higher"); } }
 
     internal static int Hang()
     {
@@ -571,6 +674,24 @@ public class WildVeprRules : BaseUnityPlugin
             Logger.LogInfo("cockpit fans turn while an engine runs");
         }
         catch (Exception e) { Logger.LogWarning("cockpit fans not active: " + e.Message); }
+    }
+
+    // ---- round dials with needles that move, and the full scale for the power needles on the screen: VeprDials.cs
+    void Dials()
+    {
+        VeprDials.Log = Logger;
+        try
+        {
+            var born = AccessTools.Method(typeof(Aircraft), "Awake"); var screen = AccessTools.Method(typeof(EngineTelemetry), "Start");
+            if (born == null || screen == null) { Logger.LogWarning("the game has changed: the round dials stand still"); return; }
+            var h = new Harmony("sah24.wildvepr.dials"); h.Patch(born, postfix: new HarmonyMethod(typeof(WildVeprRules), nameof(AddDials))); h.Patch(screen, postfix: new HarmonyMethod(typeof(VeprDials), "FullScale"));
+            Logger.LogInfo("round dials follow rotor, turbine and horizon");
+        }
+        catch (Exception e) { Logger.LogWarning("round dials not active: " + e.Message); }
+    }
+    static void AddDials(Aircraft __instance)
+    {
+        try { if (IsVepr(__instance)) VeprDials.Add(__instance); } catch (Exception e) { Log.LogWarning("round dials: " + e); }
     }
 
     static void AddFans(Aircraft __instance)

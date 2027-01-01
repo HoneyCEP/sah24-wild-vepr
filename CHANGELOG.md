@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.14 (pre-release)
+
+Fixed
+- Missile and shell blasts mostly missed her: some hits next to the hull did nothing, others brought her down at once. Now every blast reaches the hull, but one blast can only take a limited bite out of her. She stays a tough helicopter: about three hits of a medium missile, against one for the stock gunship. Small parts can break off while she flies on
+- Hard landings: from about 5 m/s she fell through her legs and blew up. The legs now hold drops up to 8 m/s
+- The round dials in both cockpits were painted on and stood still. Now the two horizons, the rotor gauge and the gunner's turbine gauge move
+- The power needles on the screen ran past the end of their scale
+- Computer pilots often flew into buildings. They now keep 60 m above the ground instead of 20
+
+Experimental: all of it was checked in the game with computer-flown helicopters only. Only `WildVeprRules.dll` (1.13.0) is new; `SAH-24 Wild Vepr_0.5.10.nobp` is the same file as before. There was no public 0.5.12 or 0.5.13.
+
 ## 0.5.11 (pre-release)
 
 - `WildVeprRules.dll` now carries its name, author, version and a link to its source code. Windows Defender warned some players about the mod; files without these details look more suspicious to it. This may help, but is no guarantee
